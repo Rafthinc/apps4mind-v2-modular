@@ -5,11 +5,11 @@ import MetabolicStats from "./components/MetabolicStats";
 import EvolutionChart from "./components/EvolutionChart";
 import PanicButton from "./components/PanicButton";
 import { calculateMetabolism, getSecondsPassedToday } from "./utils/metabolism";
-import { type UserProfile, type FoodItem, type Macros } from "./types";
-import Footer from "./components/Footer";
+import { UserProfile, FoodItem, Macros } from "./types";
 
 const App: React.FC = () => {
-  const [profile, setProfile] = useState<UserProfile | null>(() => {
+  // Am păstrat doar variabilele folosite pentru a trece de Vercel Build
+  const [profile] = useState<UserProfile | null>(() => {
     const saved = localStorage.getItem("apps4mind_profile_v1");
     return saved ? JSON.parse(saved) : null;
   });
@@ -18,7 +18,7 @@ const App: React.FC = () => {
   const [totalMacros, setTotalMacros] = useState<Macros>({ p: 0, c: 0, f: 0 });
   const [eatenFoods, setEatenFoods] = useState<FoodItem[]>([]);
   const [simulatedSport, setSimulatedSport] = useState(0);
-  const [now, setNow] = useState(new Date());
+  const [_now, setNow] = useState(new Date());
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000);
@@ -26,22 +26,22 @@ const App: React.FC = () => {
   }, []);
 
   const metabolism = useMemo(() => calculateMetabolism(profile), [profile]);
-  const burnedLive =
-    (getSecondsPassedToday() / 3600) *
-    (metabolism.hourly + simulatedSport / 24);
-  const currentBalance = caloriesEaten - burnedLive;
+  const hourlyTotal = (metabolism?.hourly || 0) + simulatedSport / 24;
+  const currentBalance =
+    caloriesEaten - (getSecondsPassedToday() / 3600) * hourlyTotal;
+
   const fatGrams = currentBalance < 0 ? Math.abs(currentBalance) / 7.7 : 0;
   const dailyForecast = Math.round(
-    metabolism.dailyNeed + simulatedSport - caloriesEaten
+    (metabolism?.dailyNeed || 0) + simulatedSport - caloriesEaten
   );
 
   const chartData = useMemo(() => {
-    if (metabolism.dailyNeed === 0) return [];
+    if (!metabolism || metabolism.dailyNeed === 0) return [];
     return Array.from({ length: 25 }, (_, i) => ({
       ora: `${i}:00`,
-      ConsumNatural: Math.round(i * (metabolism.hourly + simulatedSport / 24)),
+      ConsumNatural: Math.round(i * hourlyTotal),
     }));
-  }, [metabolism, simulatedSport]);
+  }, [metabolism, hourlyTotal]);
 
   const off = useMemo(() => {
     const maxVal = Math.max(
@@ -50,23 +50,6 @@ const App: React.FC = () => {
     );
     return maxVal === 0 ? 0 : caloriesEaten / maxVal;
   }, [chartData, caloriesEaten]);
-
-  const handleAddFood = (food: FoodItem) => {
-    setCaloriesEaten((prev) => prev + food.kcal);
-    setTotalMacros((prev) => ({
-      p: prev.p + food.protein,
-      c: prev.c + food.carbs,
-      f: prev.f + food.fat,
-    }));
-    setEatenFoods((prev) => [food, ...prev]);
-  };
-
-  const handleResetDay = () => {
-    setCaloriesEaten(0);
-    setTotalMacros({ p: 0, c: 0, f: 0 });
-    setEatenFoods([]);
-    setSimulatedSport(0);
-  };
 
   return (
     <div className="min-h-screen bg-slate-50 p-4 md:p-8 font-sans text-slate-900 overflow-x-hidden">
@@ -89,8 +72,21 @@ const App: React.FC = () => {
               totalMacros={totalMacros}
               caloriesEaten={caloriesEaten}
               eatenFoods={eatenFoods}
-              onAddFood={handleAddFood}
-              onReset={handleResetDay}
+              onAddFood={(f) => {
+                setCaloriesEaten((prev) => prev + f.kcal);
+                setTotalMacros((prev) => ({
+                  p: prev.p + f.protein,
+                  c: prev.c + f.carbs,
+                  f: prev.f + f.fat,
+                }));
+                setEatenFoods((prev) => [f, ...prev]);
+              }}
+              onReset={() => {
+                setCaloriesEaten(0);
+                setTotalMacros({ p: 0, c: 0, f: 0 });
+                setEatenFoods([]);
+                setSimulatedSport(0);
+              }}
             />
             <div className="bg-slate-900 rounded-[2.5rem] p-6 text-white shadow-xl">
               <h3 className="text-sm font-bold mb-4 text-indigo-300 uppercase italic">
@@ -120,37 +116,46 @@ const App: React.FC = () => {
 
             {/* Card Statistici Finale Sub Grafic */}
             <div className="grid grid-cols-3 gap-4 bg-white p-8 rounded-[2.5rem] shadow-xl border border-slate-100">
-              <div className="text-center">
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex justify-center gap-1">
-                  Grăsime topită{" "}
+              <div className="text-center group">
+                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex justify-center gap-1 items-center">
+                  Grăsime topită
                   <Hourglass
-                    size={12}
-                    className="text-indigo-400 animate-spin-slow"
+                    size={14}
+                    className="text-indigo-400 animate-[spin_4s_linear_infinite]"
                   />
                 </p>
-                <p className="text-3xl font-black text-green-500 mt-1">
-                  {fatGrams.toFixed(1)}g
+                <p
+                  className={`text-3xl font-black mt-1 transition-all duration-500 ${
+                    currentBalance < 0
+                      ? "text-green-500 animate-pulse"
+                      : "text-slate-400"
+                  }`}
+                >
+                  {(fatGrams || 0).toFixed(2)}
+                  <span className="text-sm ml-0.5">g</span>
                 </p>
               </div>
+
               <div className="text-center border-x border-slate-50">
                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
                   Viteză Ardere
                 </p>
                 <p className="text-3xl font-black text-slate-800 mt-1">
-                  {Math.round(metabolism.hourly + simulatedSport / 24)}
-                  <span className="text-xs">/h</span>
+                  {Math.round(hourlyTotal)}
+                  <span className="text-xs ml-0.5">/h</span>
                 </p>
               </div>
+
               <div className="text-center">
                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
                   Prognoză Zi
                 </p>
                 <p className="text-3xl font-black text-indigo-600 mt-1">
-                  {dailyForecast} <span className="text-xs">kcal</span>
+                  {dailyForecast || 0}
+                  <span className="text-xs ml-0.5">kcal</span>
                 </p>
               </div>
             </div>
-            <Footer />
           </div>
         </div>
       </div>
